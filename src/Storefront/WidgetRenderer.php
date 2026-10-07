@@ -87,6 +87,13 @@ class WidgetRenderer
         $queue = [['chat', (object) $options]];
         $purchases = $this->purchases($controller);
         foreach ($purchases as $purchase) {
+            // The agent the conversion belongs to, named explicitly as the
+            // tracking docs ask (event.js would otherwise fall back to the
+            // agent of the 'chat' push, or to the default agent). Same rule
+            // as the chat options: the default agent has no public_id.
+            if (isset($options['agent'])) {
+                $purchase = array_merge(['agent' => $options['agent']], $purchase);
+            }
             $queue[] = ['purchase', (object) $purchase];
         }
 
