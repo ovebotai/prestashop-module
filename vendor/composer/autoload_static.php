@@ -45,6 +45,7 @@ class ComposerStaticInita76e54496b7208a707046dc75bc9575a
         'Ovebotai\\Service\\SetupPayloadBuilder' => __DIR__ . '/../..' . '/src/Service/SetupPayloadBuilder.php',
         'Ovebotai\\Service\\Text' => __DIR__ . '/../..' . '/src/Service/Text.php',
         'Ovebotai\\Service\\Urls' => __DIR__ . '/../..' . '/src/Service/Urls.php',
+        'Ovebotai\\Storefront\\CartSnapshot' => __DIR__ . '/../..' . '/src/Storefront/CartSnapshot.php',
         'Ovebotai\\Storefront\\WidgetRenderer' => __DIR__ . '/../..' . '/src/Storefront/WidgetRenderer.php',
         'Ovebotai\\Tracking\\NativeOrderCarrierFinder' => __DIR__ . '/../..' . '/src/Tracking/NativeOrderCarrierFinder.php',
         'Ovebotai\\Tracking\\TableAwbFinder' => __DIR__ . '/../..' . '/src/Tracking/TableAwbFinder.php',

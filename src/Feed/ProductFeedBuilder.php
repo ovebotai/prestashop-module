@@ -107,6 +107,7 @@ class ProductFeedBuilder
             $ids = array_map('intval', array_column($rows, 'id_product'));
             $features = $this->features($ids);
             $covers = $this->covers($ids);
+            $images = $this->images($ids);
             $categories = $this->deepestCategories($ids);
 
             // One item per combination: "tricou roșu, M" has to be answerable
@@ -118,13 +119,13 @@ class ProductFeedBuilder
                 $ipas = array_merge($ipas, array_keys($perProduct));
             }
             $values = $ipas ? $this->combinationValues($ipas) : [];
-            $images = $ipas ? $this->combinationImages($ipas) : [];
+            $variantImages = $ipas ? $this->combinationImages($ipas) : [];
 
             foreach ($rows as $row) {
                 $id = $lastId = (int) $row['id_product'];
 
                 if (empty($combinations[$id])) {
-                    $item = $this->map($row, $features, $covers, $categories);
+                    $item = $this->map($row, $features, $covers, $categories, $images);
                     if ($item !== null) {
                         yield $item;
                     }
@@ -134,9 +135,10 @@ class ProductFeedBuilder
                 foreach ($combinations[$id] as $ipa => $combination) {
                     $combination['ipa'] = (int) $ipa;
                     $combination['values'] = isset($values[$ipa]) ? $values[$ipa] : [];
-                    $combination['id_image'] = isset($images[$ipa]) ? (int) $images[$ipa] : null;
+                    $combination['images'] = isset($variantImages[$ipa]) ? $variantImages[$ipa] : [];
+                    $combination['id_image'] = $combination['images'] ? (int) $combination['images'][0] : null;
 
-                    $item = $this->map($row, $features, $covers, $categories, $combination);
+                    $item = $this->map($row, $features, $covers, $categories, $images, $combination);
                     if ($item !== null) {
                         yield $item;
                     }
@@ -198,7 +200,7 @@ class ProductFeedBuilder
         // product_lang.meta_keywords (a product_rule keyword on 1.7) was dropped in 8.0.
         $metaKeywords = self::hasMetaKeywords() ? 'pl.meta_keywords, ' : '';
 
-        $sql = 'SELECT p.id_product, p.ean13, p.reference, p.id_manufacturer, p.id_supplier,
+        $sql = 'SELECT p.id_product, p.ean13, p.upc, p.reference, p.id_manufacturer, p.id_supplier,
                        pl.name, pl.description, pl.description_short, pl.link_rewrite, ' . $metaKeywords . '
                        m.name AS manufacturer, sa.quantity, sa.out_of_stock, ps.id_category_default, ps.price,
                        (SELECT cl.link_rewrite FROM `' . _DB_PREFIX_ . 'category_lang` cl
@@ -273,10 +275,12 @@ class ProductFeedBuilder
      * @param array $attributes
      * @param array $covers
      * @param array $categories
+     * @param array $images id_product => [id_image, ..] in position order
+     * @param array|null $variant
      *
      * @return array|null null = excluded (no price / not orderable)
      */
-    private function map(array $row, array $attributes, array $covers, array $categories, ?array $variant = null)
+    private function map(array $row, array $attributes, array $covers, array $categories, array $images, ?array $variant = null)
     {
         $id = (int) $row['id_product'];
         $ipa = $variant !== null ? (int) $variant['ipa'] : null;
@@ -313,6 +317,12 @@ class ProductFeedBuilder
         $name = Text::line($row['name']);
         $map = isset($attributes[$id]) ? $attributes[$id] : [];
         $idImage = isset($covers[$id]) ? (int) $covers[$id] : null;
+        $gallery = isset($images[$id]) ? $images[$id] : [];
+
+        // sku = PrestaShop's "reference"; gtin = EAN-13 (GTIN on 8.x+), else UPC.
+        // A combination's own codes win over the product's, when it has them.
+        $sku = trim((string) $row['reference']);
+        $gtin = trim((string) $row['ean13']) !== '' ? trim((string) $row['ean13']) : trim((string) $row['upc']);
 
         if ($variant !== null) {
             // "Tricou bumbac - Roșu, M": PrestaShop's own naming for a combination,
@@ -327,10 +337,27 @@ class ProductFeedBuilder
             }
             if (!empty($variant['id_image'])) {
                 $idImage = (int) $variant['id_image'];
+                // The variant's own pictures, not the whole product gallery.
+                $gallery = $variant['images'];
+            }
+            if (trim((string) $variant['reference']) !== '') {
+                $sku = trim((string) $variant['reference']);
+            }
+            if (trim((string) $variant['ean13']) !== '') {
+                $gtin = trim((string) $variant['ean13']);
+            } elseif (trim((string) $variant['upc']) !== '') {
+                $gtin = trim((string) $variant['upc']);
             }
         }
 
-        return [
+        $additional = [];
+        foreach ($gallery as $galleryImage) {
+            if ((int) $galleryImage !== (int) $idImage) {
+                $additional[] = $this->imageUrl((string) $row['link_rewrite'], (int) $galleryImage);
+            }
+        }
+
+        $item = [
             'ref' => $variant !== null ? $id . '-' . $ipa : (string) $id,
             'name' => $name,
             'description' => $description,
@@ -345,6 +372,19 @@ class ProductFeedBuilder
             'url' => $variant !== null ? $this->variantUrl($row, $ipa, $variant['values']) : $this->productUrl($row),
             'attributes' => $map ? (object) $map : (object) [],
         ];
+
+        // Optional columns - only present when there is a value.
+        if ($sku !== '') {
+            $item['sku'] = $sku;
+        }
+        if ($gtin !== '') {
+            $item['gtin'] = $gtin;
+        }
+        if ($additional) {
+            $item['additional_image_link'] = $additional;
+        }
+
+        return $item;
     }
 
     /**
@@ -479,11 +519,11 @@ class ProductFeedBuilder
      *
      * @param int[] $ids
      *
-     * @return array id_product => [id_product_attribute => ['quantity', 'out_of_stock']]
+     * @return array id_product => [id_product_attribute => ['quantity', 'out_of_stock', 'reference', 'ean13', 'upc']]
      */
     private function combinations(array $ids)
     {
-        $sql = 'SELECT pa.id_product, pa.id_product_attribute, sa.quantity, sa.out_of_stock
+        $sql = 'SELECT pa.id_product, pa.id_product_attribute, pa.reference, pa.ean13, pa.upc, sa.quantity, sa.out_of_stock
                 FROM `' . _DB_PREFIX_ . 'product_attribute` pa
                 INNER JOIN `' . _DB_PREFIX_ . 'product_attribute_shop` pas
                     ON (pas.id_product_attribute = pa.id_product_attribute AND pas.id_shop = ' . (int) $this->idShop . ')
@@ -499,6 +539,9 @@ class ProductFeedBuilder
             $out[(int) $row['id_product']][(int) $row['id_product_attribute']] = [
                 'quantity' => (int) $row['quantity'],
                 'out_of_stock' => (int) $row['out_of_stock'],
+                'reference' => (string) $row['reference'],
+                'ean13' => (string) $row['ean13'],
+                'upc' => (string) $row['upc'],
             ];
         }
 
@@ -540,12 +583,13 @@ class ProductFeedBuilder
     }
 
     /**
-     * Image assigned to each combination (its cover first), so the red shirt
-     * does not ship with the picture of the black one.
+     * Images assigned to each combination (its cover first, then by position),
+     * so the red shirt does not ship with the picture of the black one. The
+     * first one is the item's `image`, the rest its `additional_image_link`.
      *
      * @param int[] $ipas
      *
-     * @return array id_product_attribute => id_image
+     * @return array id_product_attribute => [id_image, ..]
      */
     private function combinationImages(array $ipas)
     {
@@ -559,10 +603,7 @@ class ProductFeedBuilder
         $rows = Db::getInstance(_PS_USE_SQL_SLAVE_)->executeS($sql);
         $out = [];
         foreach (is_array($rows) ? $rows : [] as $row) {
-            $ipa = (int) $row['id_product_attribute'];
-            if (!isset($out[$ipa])) {
-                $out[$ipa] = (int) $row['id_image'];
-            }
+            $out[(int) $row['id_product_attribute']][] = (int) $row['id_image'];
         }
 
         return $out;
@@ -635,6 +676,32 @@ class ProductFeedBuilder
         $out = [];
         foreach (is_array($rows) ? $rows : [] as $row) {
             $out[(int) $row['id_product']] = (int) $row['id_image'];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Every image of each product in the shop, in position order (cover
+     * included: map() drops whichever one it already uses as `image`).
+     * Feeds the `additional_image_link` column.
+     *
+     * @param int[] $ids
+     *
+     * @return array id_product => [id_image, ..]
+     */
+    private function images(array $ids)
+    {
+        $sql = 'SELECT i.id_product, i.id_image
+                FROM `' . _DB_PREFIX_ . 'image` i
+                INNER JOIN `' . _DB_PREFIX_ . 'image_shop` ish ON (ish.id_image = i.id_image AND ish.id_shop = ' . (int) $this->idShop . ')
+                WHERE i.id_product IN (' . implode(',', array_map('intval', $ids)) . ')
+                ORDER BY i.id_product, i.position ASC, i.id_image ASC';
+
+        $rows = Db::getInstance(_PS_USE_SQL_SLAVE_)->executeS($sql);
+        $out = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $out[(int) $row['id_product']][] = (int) $row['id_image'];
         }
 
         return $out;

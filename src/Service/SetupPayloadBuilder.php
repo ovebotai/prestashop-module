@@ -22,8 +22,8 @@ if (!defined('_PS_VERSION_')) {
  * keeps the old (still working) config: a regenerated feed hash / credentials
  * or a flipped switch are only stored once Ovebot.ai accepted them.
  *
- * Supported override keys: products_recommend, products_builtin, order_enabled
- * (bool), feed_hash, order_user, order_pass (string).
+ * Supported override keys: products_recommend, products_builtin, order_enabled,
+ * add_to_cart (bool), feed_hash, order_user, order_pass (string).
  */
 class SetupPayloadBuilder
 {
@@ -61,7 +61,14 @@ class SetupPayloadBuilder
         // go out while recommendations are on AND our own feed is the source.
         // With "own feed" we send `enabled` alone and the API keeps the
         // merchant's feed_url.
-        $products = ['enabled' => $recommend];
+        // products.add_to_cart mirrors the local "Add to cart" switch and is
+        // always sent too: the storefront only exposes ovebotaiAddToCart()
+        // when it is on. The account never reports it back (not in
+        // /v1/integration/status), so the local value is the only source.
+        $products = [
+            'enabled' => $recommend,
+            'add_to_cart' => $this->pick($o, 'add_to_cart', Settings::ADD_TO_CART),
+        ];
         if ($recommend && $builtin) {
             $hash = array_key_exists('feed_hash', $o) ? (string) $o['feed_hash'] : $this->settings->get(Settings::FEED_HASH);
             $products['feed_url'] = $this->urls->feedUrl($hash);

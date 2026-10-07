@@ -395,7 +395,7 @@ same('json with & and url survives', 'https://x/admin/index.php?controller=A&tok
 $s->setMany(['OVEBOTAI_WORKSPACE' => 'ws', 'OVEBOTAI_KB_PAGE_IDS' => [1, 2]]);
 same('setMany scalar', 'ws', $s->get('OVEBOTAI_WORKSPACE'));
 same('setMany array', [1, 2], $s->getArray('OVEBOTAI_KB_PAGE_IDS'));
-check('allKeys has 23 keys', count(Settings::allKeys()) === 23, (string) count(Settings::allKeys()));
+check('allKeys has 24 keys', count(Settings::allKeys()) === 24, (string) count(Settings::allKeys()));
 check('allKeys only OVEBOTAI_', !array_filter(Settings::allKeys(), function ($k) { return strpos($k, 'OVEBOTAI_') !== 0; }));
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -422,15 +422,20 @@ $p = $b->build();
 same('widget language default auto', 'auto', $p['widget']['language']);
 same('order_info complete', ['enabled', 'api_url', 'api_user', 'api_password', 'lookup_method'], array_keys($p['order_info']));
 same('lookup_method email', 'email', $p['order_info']['lookup_method']);
-same('products enabled + feed + currency when recommend&&builtin (defaults)', ['enabled', 'feed_url', 'currency'], array_keys($p['products']));
+same('products enabled + add_to_cart + feed + currency when recommend&&builtin (defaults)', ['enabled', 'add_to_cart', 'feed_url', 'currency'], array_keys($p['products']));
+same('add_to_cart defaults to true', true, $p['products']['add_to_cart']);
 check('feed url carries hash', strpos($p['products']['feed_url'], 'hash=' . str_repeat('a', 32)) !== false);
 $s->set(Settings::PRODUCTS_RECOMMEND, '0');
 $p = $b->build();
-same('recommend off -> enabled:false only', ['enabled' => false], $p['products']);
+same('recommend off -> enabled:false + add_to_cart only', ['enabled' => false, 'add_to_cart' => true], $p['products']);
 $s->set(Settings::PRODUCTS_RECOMMEND, '1');
 $s->set(Settings::PRODUCTS_BUILTIN, '0');
 $p = $b->build();
-same('own feed -> enabled:true only', ['enabled' => true], $p['products']);
+same('own feed -> enabled:true + add_to_cart only', ['enabled' => true, 'add_to_cart' => true], $p['products']);
+$s->set(Settings::ADD_TO_CART, '0');
+same('add_to_cart off from settings', false, $b->build()['products']['add_to_cart']);
+same('add_to_cart override', true, $b->build(['add_to_cart' => true])['products']['add_to_cart']);
+$s->set(Settings::ADD_TO_CART, '');
 $p = $b->build(['products_builtin' => true, 'feed_hash' => 'NEWHASH', 'order_user' => 'u', 'order_pass' => 'p', 'order_enabled' => false]);
 check('override feed_hash used', strpos($p['products']['feed_url'], 'hash=NEWHASH') !== false);
 same('override order creds', ['u', 'p', false], [$p['order_info']['api_user'], $p['order_info']['api_password'], $p['order_info']['enabled']]);
@@ -446,7 +451,7 @@ $auth = $c->buildAuthUrl('shop.ro', 'https://shop.ro/cb?a=1', 'verifier', 'state
 check('auth url host', strpos($auth, 'https://account.ovebot.ai/oauth/authorize?') === 0);
 parse_str(parse_url($auth, PHP_URL_QUERY), $q);
 same('auth params', ['site_domain' => 'shop.ro', 'callback_url' => 'https://shop.ro/cb?a=1', 'scopes' => Client::SCOPES, 'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', 'verifier', true)), '+/', '-_'), '='), 'code_challenge_method' => 'S256', 'state' => 'state1'], $q);
-same('register url', 'https://account.ovebot.ai/register?plan=wp-freemium&domain=shop.ro', $c->buildRegisterUrl('wp-freemium', 'shop.ro'));
+same('register url (domain only, no plan)', 'https://account.ovebot.ai/register?domain=shop.ro', $c->buildRegisterUrl('shop.ro'));
 check('verifier length 64', strlen(Client::generateVerifier()) === 64);
 check('state 32 hex', preg_match('/^[a-f0-9]{32}$/', Client::generateState()) === 1);
 
@@ -609,9 +614,9 @@ $i = makeIntegration($client);
 $r = $i->finish(false);
 same('finish ok', true, $r['success']);
 $s = new Settings(1);
-same('finish flags', ['1', '1', '0', '1', '1'], [$s->get(Settings::SETUP_COMPLETE), $s->get(Settings::CHAT_STATUS), $s->get(Settings::PRODUCTS_BUILTIN), $s->get(Settings::ORDER_ENABLED), $s->get(Settings::PRODUCTS_RECOMMEND)]);
+same('finish flags', ['1', '1', '0', '1', '1', '1'], [$s->get(Settings::SETUP_COMPLETE), $s->get(Settings::CHAT_STATUS), $s->get(Settings::PRODUCTS_BUILTIN), $s->get(Settings::ORDER_ENABLED), $s->get(Settings::PRODUCTS_RECOMMEND), $s->get(Settings::ADD_TO_CART)]);
 same('setup path', 'PUT /v1/workspaces/my-shop/agents/default/setup', $client->calls[0]['key']);
-same('own feed payload', ['enabled' => true], $client->calls[0]['body']['products']);
+same('own feed payload', ['enabled' => true, 'add_to_cart' => true], $client->calls[0]['body']['products']);
 same('last push recorded', ['feed_url' => '', 'api_url' => 'https://www.shop-test.ro/index.php?fc=module&module=ovebotai&controller=orders&id_lang=2'], $s->getArray(Settings::LAST_PUSH));
 same('setup complete', true, $i->isSetupComplete());
 
@@ -629,31 +634,31 @@ same('not complete', '', (new Settings(1))->get(Settings::SETUP_COMPLETE));
 // saveSettings: push fails -> synced flags NOT persisted, local ones are
 resetState();
 $s = connectedState();
-$s->setMany([Settings::PRODUCTS_BUILTIN => '1', Settings::PRODUCTS_RECOMMEND => '1', Settings::ORDER_ENABLED => '1', Settings::CHAT_STATUS => '1']);
+$s->setMany([Settings::PRODUCTS_BUILTIN => '1', Settings::PRODUCTS_RECOMMEND => '1', Settings::ORDER_ENABLED => '1', Settings::ADD_TO_CART => '1', Settings::CHAT_STATUS => '1']);
 $client = new FakeClient();
 $client->responses['PUT /v1/workspaces/my-shop/agents/default/setup'] = ['status' => 500, 'body' => ['message' => 'Server error']];
 $i = makeIntegration($client);
-$r = $i->saveSettings(false, ['language' => 'de', 'subtitle' => 'Hi'], false, false, false);
+$r = $i->saveSettings(false, ['language' => 'de', 'subtitle' => 'Hi'], false, false, false, false);
 same('sync_failed status', 'sync_failed', $r['status']);
 same('sync_failed error', 'Server error', $r['error']);
 same('local fields persisted', ['0', 'de'], [$s->get(Settings::CHAT_STATUS), $s->getArray(Settings::WIDGET)['language']]);
-same('synced flags untouched', ['1', '1', '1'], [$s->get(Settings::PRODUCTS_BUILTIN), $s->get(Settings::PRODUCTS_RECOMMEND), $s->get(Settings::ORDER_ENABLED)]);
-same('effective reports persisted values', ['products_builtin' => true, 'products_recommend' => true, 'order_enabled' => true], $r['effective']);
-same('payload used the NEW values', [false, false], [$client->calls[0]['body']['products']['enabled'], $client->calls[0]['body']['order_info']['enabled']]);
+same('synced flags untouched', ['1', '1', '1', '1'], [$s->get(Settings::PRODUCTS_BUILTIN), $s->get(Settings::PRODUCTS_RECOMMEND), $s->get(Settings::ORDER_ENABLED), $s->get(Settings::ADD_TO_CART)]);
+same('effective reports persisted values', ['products_builtin' => true, 'products_recommend' => true, 'order_enabled' => true, 'add_to_cart' => true], $r['effective']);
+same('payload used the NEW values', [false, false, false], [$client->calls[0]['body']['products']['enabled'], $client->calls[0]['body']['order_info']['enabled'], $client->calls[0]['body']['products']['add_to_cart']]);
 same('payload language from new widget', 'de', $client->calls[0]['body']['widget']['language']);
 // success path
 $client->responses = [];
-$r = $i->saveSettings(true, ['language' => ''], false, true, false);
+$r = $i->saveSettings(true, ['language' => ''], false, true, false, false);
 same('ok status', 'ok', $r['status']);
-same('synced flags persisted', ['0', '1', '0'], [$s->get(Settings::PRODUCTS_BUILTIN), $s->get(Settings::PRODUCTS_RECOMMEND), $s->get(Settings::ORDER_ENABLED)]);
+same('synced flags persisted', ['0', '1', '0', '0'], [$s->get(Settings::PRODUCTS_BUILTIN), $s->get(Settings::PRODUCTS_RECOMMEND), $s->get(Settings::ORDER_ENABLED), $s->get(Settings::ADD_TO_CART)]);
 // disconnected path
 resetState();
 $s = new Settings(1);
 $client = new FakeClient();
 $i = makeIntegration($client);
-$r = $i->saveSettings(true, [], false, false, true);
+$r = $i->saveSettings(true, [], false, false, true, true);
 same('needs_reconnect', 'needs_reconnect', $r['status']);
-same('flags persisted locally when disconnected', ['0', '0', '1'], [$s->get(Settings::PRODUCTS_BUILTIN), $s->get(Settings::PRODUCTS_RECOMMEND), $s->get(Settings::ORDER_ENABLED)]);
+same('flags persisted locally when disconnected', ['0', '0', '1', '1'], [$s->get(Settings::PRODUCTS_BUILTIN), $s->get(Settings::PRODUCTS_RECOMMEND), $s->get(Settings::ORDER_ENABLED), $s->get(Settings::ADD_TO_CART)]);
 same('no api call when disconnected', 0, count($client->calls));
 
 // regenerate feed hash: failure keeps old hash

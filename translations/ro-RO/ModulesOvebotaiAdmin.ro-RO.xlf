@@ -12,6 +12,11 @@
         <target state="translated">Culoare accent</target>
         <note>Line: </note>
       </trans-unit>
+      <trans-unit id="4777b0079dc485209cabce4a34d9275e">
+        <source>Add to cart button</source>
+        <target state="translated">Buton „Adaugă în coș”</target>
+        <note>Line: </note>
+      </trans-unit>
       <trans-unit id="4d3d769b812b6faa6b76e1a8abaece2d">
         <source>Active</source>
         <target state="translated">Activ</target>
@@ -700,6 +705,11 @@
       <trans-unit id="cb0be3a7b8e51afdd7676863e58b8bdc">
         <source>When enabled, your AI agent can look up order status and tracking.</source>
         <target state="translated">Când e activată, agentul tău AI poate căuta statusul și urmărirea comenzilor.</target>
+        <note>Line: </note>
+      </trans-unit>
+      <trans-unit id="e2da481c212dd7b0d3e9c078d62b6c06">
+        <source>When enabled, recommended products get an Add to cart button in the chat and the chat shows the visitor's cart. The option must also be enabled in your Ovebot.ai account.</source>
+        <target state="translated">Când e activată, produsele recomandate primesc un buton „Adaugă în coș” în chat, iar chatul vede coșul vizitatorului. Opțiunea trebuie activată și în contul tău Ovebot.ai.</target>
         <note>Line: </note>
       </trans-unit>
       <trans-unit id="66430fcbc862be7f1d0bd38f1efa1fb2">

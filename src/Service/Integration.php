@@ -32,7 +32,6 @@ if (!defined('_PS_VERSION_')) {
 class Integration
 {
     const WORKSPACE_PATTERN = '/^[a-z0-9-]+$/i';
-    const REGISTER_PLAN = 'wp-freemium';
 
     const PENDING_TTL = 900;
     const PENDING_MAX = 5;
@@ -285,6 +284,7 @@ class Integration
             $partial[Settings::KB_PAGE_IDS] = [];
             $partial[Settings::PRODUCTS_RECOMMEND] = '';
             $partial[Settings::ORDER_ENABLED] = '';
+            $partial[Settings::ADD_TO_CART] = '';
         }
 
         $this->settings->setMany($partial);
@@ -778,14 +778,14 @@ class Integration
     }
 
     /**
-     * "Start Free": the account register page with the PrestaShop freemium
-     * plan slug and the shop's domain pre-filled.
+     * "Start Free": the account register page with the shop's domain
+     * pre-filled (the plan is chosen on the account side).
      *
      * @return string
      */
     public function getRegisterUrl()
     {
-        return $this->client->buildRegisterUrl(self::REGISTER_PLAN, $this->urls->shopDomain());
+        return $this->client->buildRegisterUrl($this->urls->shopDomain());
     }
 
     /**
@@ -859,13 +859,14 @@ class Integration
             // The initial push enabled these in the account: mirror what was sent.
             Settings::ORDER_ENABLED => !empty($payload['order_info']['enabled']) ? '1' : '0',
             Settings::PRODUCTS_RECOMMEND => !empty($payload['products']['enabled']) ? '1' : '0',
+            Settings::ADD_TO_CART => !empty($payload['products']['add_to_cart']) ? '1' : '0',
         ]);
 
         return ['success' => true, 'error' => ''];
     }
 
     /**
-     * Settings > Save. Local fields are persisted first; the three mirrored
+     * Settings > Save. Local fields are persisted first; the mirrored
      * switches are pushed to /setup and persisted ONLY when the push succeeded,
      * so a rejected write can't leave the module and the account disagreeing.
      *
@@ -874,10 +875,11 @@ class Integration
      * @param bool $productsBuiltin
      * @param bool $productsRecommend
      * @param bool $orderEnabled
+     * @param bool $addToCart
      *
      * @return array ['status' => ok|needs_reconnect|sync_failed, 'error' => string, 'effective' => array]
      */
-    public function saveSettings($chatStatus, array $widget, $productsBuiltin, $productsRecommend, $orderEnabled)
+    public function saveSettings($chatStatus, array $widget, $productsBuiltin, $productsRecommend, $orderEnabled, $addToCart)
     {
         $this->settings->set(Settings::CHAT_STATUS, $chatStatus ? '1' : '0');
         $this->settings->setArray(Settings::WIDGET, $widget);
@@ -886,6 +888,7 @@ class Integration
             Settings::PRODUCTS_BUILTIN => $productsBuiltin ? '1' : '0',
             Settings::PRODUCTS_RECOMMEND => $productsRecommend ? '1' : '0',
             Settings::ORDER_ENABLED => $orderEnabled ? '1' : '0',
+            Settings::ADD_TO_CART => $addToCart ? '1' : '0',
         ];
 
         if (!$this->isConnected()) {
@@ -898,6 +901,7 @@ class Integration
             'products_builtin' => (bool) $productsBuiltin,
             'products_recommend' => (bool) $productsRecommend,
             'order_enabled' => (bool) $orderEnabled,
+            'add_to_cart' => (bool) $addToCart,
         ]);
 
         if ($resync['success']) {
@@ -918,6 +922,7 @@ class Integration
             'products_builtin' => $this->getProductsBuiltin(),
             'products_recommend' => $this->getProductsRecommend(),
             'order_enabled' => $this->getOrderEnabled(),
+            'add_to_cart' => $this->getAddToCart(),
         ];
     }
 
@@ -1173,6 +1178,18 @@ class Integration
     public function getOrderEnabled()
     {
         return $this->settings->getFlag(Settings::ORDER_ENABLED, true);
+    }
+
+    /**
+     * Local mirror of the account's products.add_to_cart ("Add to cart"
+     * button in the chat + cart sync). Never-set = true, so the wizard's
+     * first push enables it in the account.
+     *
+     * @return bool
+     */
+    public function getAddToCart()
+    {
+        return $this->settings->getFlag(Settings::ADD_TO_CART, true);
     }
 
     /**

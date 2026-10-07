@@ -93,7 +93,7 @@
 
 		// After a successful save the controller reports the switch values it
 		// actually ended up with (resp.effective = {products_builtin,
-		// products_recommend, order_enabled}) - the Ovebot.ai account can
+		// products_recommend, order_enabled, add_to_cart}) - the Ovebot.ai account can
 		// refuse or downgrade one of them - so the switches are re-synced to
 		// that truth BEFORE the "saved" snapshot is taken, otherwise the form
 		// would immediately read as dirty again (and the beforeunload guard
@@ -104,6 +104,7 @@
 			var switches = {
 				products_builtin:   ['#oveProductsBuiltin',   '#oveProductsBuiltinLbl'],
 				products_recommend: ['#oveProductsRecommend', '#oveProductsRecommendLbl'],
+				add_to_cart:        ['#oveAddToCart',         '#oveAddToCartLbl'],
 				order_enabled:      ['#oveOrderEnabled',      '#oveOrderEnabledLbl']
 			};
 
@@ -184,6 +185,12 @@
 
 		$('#oveProductsRecommend').on('change', function () {
 			setSwitchLabel('#oveProductsRecommend', '#oveProductsRecommendLbl');
+		});
+
+		// ── Toggle add-to-cart label ─────────────────────────────────────────
+
+		$('#oveAddToCart').on('change', function () {
+			setSwitchLabel('#oveAddToCart', '#oveAddToCartLbl');
 		});
 
 		// ── Toggle built-in feed label + feed URL row ────────────────────────

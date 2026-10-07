@@ -30,6 +30,7 @@ return array(
     'Ovebotai\\Service\\SetupPayloadBuilder' => $baseDir . '/src/Service/SetupPayloadBuilder.php',
     'Ovebotai\\Service\\Text' => $baseDir . '/src/Service/Text.php',
     'Ovebotai\\Service\\Urls' => $baseDir . '/src/Service/Urls.php',
+    'Ovebotai\\Storefront\\CartSnapshot' => $baseDir . '/src/Storefront/CartSnapshot.php',
     'Ovebotai\\Storefront\\WidgetRenderer' => $baseDir . '/src/Storefront/WidgetRenderer.php',
     'Ovebotai\\Tracking\\NativeOrderCarrierFinder' => $baseDir . '/src/Tracking/NativeOrderCarrierFinder.php',
     'Ovebotai\\Tracking\\TableAwbFinder' => $baseDir . '/src/Tracking/TableAwbFinder.php',

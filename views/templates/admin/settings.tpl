@@ -59,6 +59,18 @@
         </div>
 
         <div class="ovebotai-field ovebotai-field-switch">
+          <label>{l s='Add to cart button' d='Modules.Ovebotai.Admin'}</label>
+          <div class="ovebotai-switch-wrap">
+            <label class="ovebotai-switch">
+              <input type="checkbox" name="add_to_cart" id="oveAddToCart" value="1"{if $ove_add_to_cart} checked="checked"{/if}>
+              <span class="ovebotai-switch-slider"></span>
+            </label>
+            <span class="ovebotai-switch-lbl" id="oveAddToCartLbl">{if $ove_add_to_cart}{l s='Enabled' d='Modules.Ovebotai.Admin'}{else}{l s='Disabled' d='Modules.Ovebotai.Admin'}{/if}</span>
+          </div>
+          <p class="description">{l s="When enabled, recommended products get an Add to cart button in the chat and the chat shows the visitor's cart. The option must also be enabled in your Ovebot.ai account." d='Modules.Ovebotai.Admin'}</p>
+        </div>
+
+        <div class="ovebotai-field ovebotai-field-switch">
           <label>{l s='Use the built-in product feed' d='Modules.Ovebotai.Admin'}</label>
           <div class="ovebotai-switch-wrap">
             <label class="ovebotai-switch">

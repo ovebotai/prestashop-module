@@ -9,6 +9,7 @@
 
 namespace Ovebotai\Storefront;
 
+use Configuration;
 use Context;
 use Currency;
 use Db;
@@ -16,6 +17,7 @@ use FrontController;
 use Media;
 use Ovebotai\Config\Settings;
 use Ovebotai\Config\WidgetSettings;
+use Ovebotai\Service\Text;
 use Tab;
 use Tools;
 
@@ -24,8 +26,9 @@ if (!defined('_PS_VERSION_')) {
 }
 
 /**
- * Storefront side: the chat widget on every page and the purchase event on
- * the order confirmation page (hook actionFrontControllerSetMedia).
+ * Storefront side: the chat widget on every page, the "Add to cart" bridge
+ * (views/js/front/cart.js) and the purchase event on the order confirmation
+ * page (hook actionFrontControllerSetMedia).
  *
  * Output goes through Media::addJsDef + registerJavascript (theme-independent,
  * Addons-compliant): `var ovebot_ai = [["chat",{...}],["purchase",{...}]]` is
@@ -36,6 +39,9 @@ class WidgetRenderer
     const ADMIN_CONTROLLER = 'AdminOvebotai';
     const COOKIE_TRACKED = 'ovebotai_tracked';
     const COOKIE_MAX_IDS = 10;
+
+    /** Cache-buster for views/js/front/cart.js - bump when that file changes. */
+    const CART_SCRIPT_VERSION = '1.1.0';
 
     /** @var Context */
     private $context;
@@ -66,13 +72,34 @@ class WidgetRenderer
             return;
         }
 
-        $queue = [['chat', (object) $this->chatOptions($settings)]];
+        $options = $this->chatOptions($settings);
+
+        // "Add to cart" from chat: the widget calls window.ovebotaiAddToCart
+        // (defined by cart.js, which also re-sends the cart after every
+        // change) and gets the current cart with the page. chat-loader only
+        // reads the FIRST 'chat' push, so the cart keys ride along with the
+        // appearance ones.
+        $addToCart = $settings->getFlag(Settings::ADD_TO_CART, true);
+        if ($addToCart) {
+            $options = array_merge($options, $this->cartOptions());
+        }
+
+        $queue = [['chat', (object) $options]];
         $purchases = $this->purchases($controller);
         foreach ($purchases as $purchase) {
             $queue[] = ['purchase', (object) $purchase];
         }
 
         Media::addJsDef(['ovebot_ai' => $queue]);
+
+        if ($addToCart) {
+            Media::addJsDef(['ovebotaiCart' => $this->cartConfig($controller)]);
+            $controller->registerJavascript('ovebotai-cart', 'modules/ovebotai/views/js/front/cart.js', [
+                'position' => 'bottom',
+                'priority' => 199,
+                'version' => self::CART_SCRIPT_VERSION,
+            ]);
+        }
 
         $base = 'https://' . $workspace . '.ovebot.ai/widget/';
         $controller->registerJavascript('ovebotai-chat-loader', $base . 'chat-loader.js', [
@@ -129,6 +156,56 @@ class WidgetRenderer
     }
 
     /**
+     * The cart-related keys of the 'chat' push: the add-to-cart callback, the
+     * cart / checkout pages and the cart as rendered with this page.
+     *
+     * @return array
+     */
+    private function cartOptions()
+    {
+        $link = $this->context->link;
+        $cart = (new CartSnapshot($this->context))->build();
+
+        return [
+            'add_to_cart' => 'ovebotaiAddToCart',
+            'cart_url' => $link->getPageLink('cart', null, null, ['action' => 'show']),
+            'checkout_url' => $link->getPageLink('order', true),
+            'cart_count' => $cart['count'],
+            'cart_items' => $cart['items'],
+        ];
+    }
+
+    /**
+     * What cart.js needs from the server: the native cart controller URL and
+     * its token (the same POST the theme's add-to-cart button sends), our
+     * cart endpoint, whether this is a checkout page (reloaded after a
+     * successful add; cart.js also checks the address bar for "checkout") and
+     * the translated "required customization fields" error, which is the one
+     * case the widget is told to redirect to the product page for.
+     *
+     * @param FrontController $controller
+     *
+     * @return array
+     */
+    private function cartConfig(FrontController $controller)
+    {
+        $link = $this->context->link;
+        $phpSelf = isset($controller->php_self) ? (string) $controller->php_self : '';
+
+        return [
+            'add_url' => $link->getPageLink('cart'),
+            'sync_url' => $link->getModuleLink('ovebotai', 'cart', [], null, null, (int) $this->context->shop->id),
+            'token' => Tools::getToken(false),
+            'checkout' => in_array($phpSelf, ['order', 'order-opc'], true),
+            'customization_error' => $this->context->getTranslator()->trans(
+                'Please fill in all of the required fields, and then save your customizations.',
+                [],
+                'Shop.Notifications.Error'
+            ),
+        ];
+    }
+
+    /**
      * "Chat with the AI agent" from the back office opens the storefront with
      * ?ovebotai_preview=1&id_employee=..&adtoken=... The token is validated the
      * same way PrestaShop validates the preview of an inactive product, so a
@@ -171,7 +248,9 @@ class WidgetRenderer
      * Purchase events for the order-confirmation page: every order created
      * from the cart (multi-carrier carts produce several), validated against
      * the cart's secure key and the logged-in customer, and sent once per
-     * browser (a refresh must not double-count).
+     * browser (a refresh must not double-count). Amounts are the order's own
+     * (PrestaShop stores them in the order currency already), one item per
+     * order line with item_id = the feed's `ref`.
      *
      * @param FrontController $controller
      *
@@ -217,6 +296,7 @@ class WidgetRenderer
                 'transaction_id' => $idOrder,
                 'total' => round((float) $row['total_paid_tax_incl'], 2),
                 'currency' => (string) $currency->iso_code,
+                'items' => $this->orderItems($idOrder),
             ];
             $newIds[] = $idOrder;
         }
@@ -226,6 +306,46 @@ class WidgetRenderer
         }
 
         return $purchases;
+    }
+
+    /**
+     * The order lines as event.js items: item_id is the product id, or
+     * "id-ipa" for a combination, exactly the `ref` the feed ships; the unit
+     * price follows the shop's tax display like the feed does (PS_TAX off =
+     * tax excluded) and is already in the order's currency.
+     *
+     * @param int $idOrder
+     *
+     * @return array
+     */
+    private function orderItems($idOrder)
+    {
+        $rows = Db::getInstance()->executeS(
+            'SELECT od.product_id, od.product_attribute_id, od.product_name, od.product_quantity,
+                    od.unit_price_tax_incl, od.unit_price_tax_excl
+             FROM `' . _DB_PREFIX_ . 'order_detail` od
+             WHERE od.id_order = ' . (int) $idOrder . '
+             ORDER BY od.id_order_detail ASC'
+        );
+        if (!$rows) {
+            return [];
+        }
+
+        $priceColumn = Configuration::get('PS_TAX') ? 'unit_price_tax_incl' : 'unit_price_tax_excl';
+        $items = [];
+
+        foreach ($rows as $row) {
+            $idProduct = (int) $row['product_id'];
+            $ipa = (int) $row['product_attribute_id'];
+            $items[] = [
+                'item_id' => $ipa > 0 ? $idProduct . '-' . $ipa : (string) $idProduct,
+                'item_name' => Text::line($row['product_name']),
+                'price' => round((float) $row[$priceColumn], 2),
+                'quantity' => (int) $row['product_quantity'],
+            ];
+        }
+
+        return $items;
     }
 
     /**

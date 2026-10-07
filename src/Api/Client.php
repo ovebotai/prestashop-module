@@ -136,15 +136,13 @@ class Client
     /**
      * "Start Free" target on the account host.
      *
-     * @param string $plan
      * @param string $domain
      *
      * @return string
      */
-    public function buildRegisterUrl($plan, $domain)
+    public function buildRegisterUrl($domain)
     {
         return 'https://' . $this->accountHost . '/register?' . http_build_query([
-            'plan' => $plan,
             'domain' => $domain,
         ]);
     }

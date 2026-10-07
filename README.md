@@ -160,6 +160,7 @@ Open **Settings** from the dashboard header.
 - **Feed URL** - the live feed Ovebot.ai reads periodically, with a **Copy** button.
 - **Regenerate hash** - invalidates the current feed URL and issues a new one (the change is pushed to Ovebot.ai when connected).
 - **Recommend products** - whether the AI agent recommends products from your catalog.
+- **Add to cart button** - recommended products get an "Add to cart" button in the chat and the chat follows the visitor's cart. The option must also be enabled in your Ovebot.ai account.
 - **Use the built-in product feed** - switch it off if you provide your own feed; the built-in URL then returns *Forbidden*.
 
 **Order tracking API**
@@ -195,6 +196,16 @@ GET index.php?fc=module&module=ovebotai&controller=feed&id_lang=N&hash=…
 ```
 
 Returns the catalog of the current shop as JSON. Only enabled, orderable products with a price greater than zero are listed; out-of-stock products are excluded unless backorders are allowed for them. The feed is served live, so stock, price and availability changes are reflected on the next read. The `hash` is the per-shop secret from the settings page; a wrong hash, or the built-in feed being switched off, returns `403 Forbidden`.
+
+Each item carries `ref` (the product id, or `id-combination` for a combination), name, description, category path, manufacturer, availability, quantity, price / special, currency, image, URL and attributes, plus `sku` (reference), `gtin` (EAN-13 or UPC) and `additional_image_link` when the product has them.
+
+### Cart
+
+```
+POST index.php?fc=module&module=ovebotai&controller=cart
+```
+
+Returns the visitor's own cart as `{"count": 3, "items": [{"ref", "sku", "name", "price", "currency", "quantity"}]}`. Used by the storefront script after every cart change; answers `403 Forbidden` when the chat or the "Add to cart button" setting is off.
 
 ### Order lookup
 
@@ -269,7 +280,9 @@ You can still edit any entry directly on Ovebot.ai from the dashboard's **Edit o
 
 ## Storefront
 
-The chat widget is injected through the `actionFrontControllerSetMedia` hook: the module pushes the widget configuration to the `ovebot_ai` queue and loads `chat-loader.js` from your workspace's `{workspace}.ovebot.ai` domain. On the order confirmation page it also emits a purchase event with the order details, once per order, so Ovebot.ai can link the order to the conversation that produced it.
+The chat widget is injected through the `actionFrontControllerSetMedia` hook: the module pushes the widget configuration to the `ovebot_ai` queue and loads `chat-loader.js` from your workspace's `{workspace}.ovebot.ai` domain. On the order confirmation page it also emits a purchase event with the order details and the order lines, once per order, so Ovebot.ai can link the order to the conversation that produced it.
+
+With the **Add to cart button** setting on, the module also loads `views/js/front/cart.js`, which defines `window.ovebotaiAddToCart` for the widget (the product is added through PrestaShop's own cart controller and `updateCart` event, so the mini-cart and the "added to cart" modal behave as for a normal click) and re-sends the cart to the widget after every change.
 
 ## Privacy
 

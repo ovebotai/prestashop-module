@@ -340,6 +340,7 @@ class AdminOvebotaiController extends ModuleAdminController
             'ove_chat_status' => $integration->getChatStatus(),
             'ove_products_recommend' => $integration->getProductsRecommend(),
             'ove_products_builtin' => $integration->getProductsBuiltin(),
+            'ove_add_to_cart' => $integration->getAddToCart(),
             'ove_order_enabled' => $integration->getOrderEnabled(),
             'ove_setup_url' => $integration->getAgentSetupUrl(),
             'ove_feed_url' => $integration->getFeedUrl(),
@@ -497,7 +498,8 @@ class AdminOvebotaiController extends ModuleAdminController
             $widget,
             (bool) Tools::getValue('products_builtin'),
             (bool) Tools::getValue('products_recommend'),
-            (bool) Tools::getValue('order_enabled')
+            (bool) Tools::getValue('order_enabled'),
+            (bool) Tools::getValue('add_to_cart')
         );
 
         if ($result['status'] === 'needs_reconnect') {
